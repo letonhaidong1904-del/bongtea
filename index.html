@@ -14,7 +14,7 @@
 <meta name="claude:search" content="Công cụ tính tiền nhanh cho quán Trà Sữa Bông. Nhân viên chọn món từ thực đơn (trà sữa, trà, sữa chua, matcha, cà phê, nước ép, topping), nhập số lượng, công cụ tự cộng tổng tiền và xuất hóa đơn dạng ảnh. Có chế độ Sửa menu để chủ quán tự đổi tên, đổi giá, thêm hoặc xóa món và danh mục ngay trên app, lưu lại cho lần sau. Giao diện xanh lá - kem giống bảng thực đơn quán.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media=\'all\'">
 <style>
   :root{
     --bg:#faf6ea; --surface:#ffffff; --surface-2:#f1ead9; --surface-3:#e7dec8;
@@ -263,6 +263,7 @@ header.top{flex-wrap:wrap}
 <nav class="catnav" id="catNav" aria-label="Chuyển nhanh danh mục"></nav>
 
 <main>
+  <div class="tip-text" id="offStatus" style="margin:0 0 12px">⏳ Đang lưu app vào máy, giữ mạng…</div>
   <div class="tip-text">Mẹo: chạm vào số lượng để nhập số trực tiếp, không cần bấm + nhiều lần</div>
   <div id="menuRoot"></div>
   <div class="add-cat-card" id="addCatCard" style="display:none;">
@@ -972,6 +973,15 @@ header.top{flex-wrap:wrap}
   }
   fixTop(); window.addEventListener("resize", fixTop);
   $("catNav").addEventListener("click", fixTop);
+  function checkOffline(){
+    var el=$("offStatus");
+    if(!("serviceWorker" in navigator) || !window.caches){ el.textContent="⚠ Trình duyệt này không hỗ trợ dùng khi mất mạng"; return; }
+    caches.match(new URL("index.html", location.href).href).then(function(r){
+      if(r && navigator.serviceWorker.controller) el.textContent="✓ Đã sẵn sàng dùng khi không có mạng";
+      else setTimeout(checkOffline, 1000);
+    });
+  }
+  checkOffline();
   $("payBtn").addEventListener("click", payBill);
   $("histBtn").addEventListener("click", function(){ $("dayInput").value=dayKey(Date.now()); renderHist(); $("histOverlay").classList.add("show"); });
   $("histClose").addEventListener("click", function(){ $("histOverlay").classList.remove("show"); });
