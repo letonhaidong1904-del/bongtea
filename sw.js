@@ -1,4 +1,4 @@
-var C="bongtea-v9";
+var C="bongtea-v11";
 var FILES=["./","./index.html","./icon.png"];
 self.addEventListener("install",function(e){
   self.skipWaiting();
