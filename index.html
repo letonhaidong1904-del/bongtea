@@ -246,6 +246,10 @@ header.top{flex-wrap:wrap}
 .h-bill summary{display:flex;justify-content:space-between;gap:8px;font-weight:600}
 .h-line{display:flex;justify-content:space-between;gap:8px;padding:4px 0}
 .h-del{margin-top:6px;border:1px solid var(--danger);color:var(--danger);background:transparent;border-radius:8px;padding:7px 12px}
+.h-view{margin-top:6px;margin-right:6px;border:1px solid var(--accent);color:var(--accent);background:transparent;border-radius:8px;padding:7px 12px}
+.cat-edit-row{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.cat-edit-row input[type="text"]{flex:1;min-width:0;padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font-size:.9rem}
+#overlay{z-index:51}
 </style>
 <style>#payWays button.on{background:var(--accent);color:var(--accent-contrast);border-color:var(--accent)}</style>
 <style>.h-pays button.on,#modeRow button.on{background:var(--accent);color:var(--accent-contrast)}
@@ -264,6 +268,7 @@ header.top{flex-wrap:wrap}
   </div>
   <div class="top-actions">
     <button class="clear-btn" id="histBtn" type="button">📊 Doanh thu</button>
+    <button class="clear-btn" id="expBtn" type="button">💸 Chi ra</button>
     <button class="clear-btn" id="editToggleBtn" type="button">✎ Menu</button>
     <button class="clear-btn" id="clearBtn" type="button">Xóa đơn</button>
   </div>
@@ -340,6 +345,45 @@ header.top{flex-wrap:wrap}
     <div id="dayBills"></div>
     <div class="h-row" style="margin-top:14px"><button type="button" id="backupBtn">Sao lưu</button><button type="button" id="restoreBtn">Khôi phục</button></div>
     <input type="file" id="restoreFile" accept=".json,application/json" hidden>
+  </div>
+</div>
+
+<div class="overlay" id="expOverlay">
+  <div class="sheet">
+    <div class="sheet-head"><h3>Chi ra</h3><button class="close" id="expClose" type="button" aria-label="Đóng">✕</button></div>
+
+    <div style="margin-bottom:12px">
+      <button class="clear-btn active" id="expCatToggleBtn" type="button" style="background:var(--surface-2);color:var(--text);border-color:var(--border)">✎ Sửa danh mục</button>
+    </div>
+
+    <div class="card" id="expCatEditCard" style="display:none;padding:12px 14px;margin-bottom:12px">
+      <div id="expCatEditList"></div>
+      <div class="cat-edit-row">
+        <input type="text" id="newExpCatName" placeholder="Tên danh mục mới">
+        <button type="button" class="btn-save" id="addExpCatBtn" style="flex:0 0 auto;padding:9px 14px;border:none;border-radius:8px;background:var(--accent);color:var(--accent-contrast);font-weight:700;cursor:pointer">+ Thêm</button>
+      </div>
+    </div>
+
+    <div class="card" style="padding:12px 14px;margin-bottom:12px">
+      <div class="inline-form" style="padding:0;background:transparent">
+        <div><label>Danh mục</label>
+          <select id="expCatSelect" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text);font-size:.95rem"></select>
+        </div>
+        <div class="field-row">
+          <div><label>Số tiền (nghìn đồng)</label><input type="number" inputmode="decimal" id="expAmountInput" placeholder="VD: 500"></div>
+          <div><label>Ngày</label><input type="date" id="expDateInput"></div>
+        </div>
+        <div><label>Ghi chú (VD: mua trà Thái xanh, tiền điện tháng 1...)</label><input type="text" id="expNoteInput"></div>
+        <div class="form-actions"><button type="button" class="btn-save" id="addExpBtn" style="flex:1">+ Thêm khoản chi</button></div>
+      </div>
+    </div>
+
+    <div class="h-row" id="expModeRow"><button type="button" data-mode="date">Theo ngày</button><button type="button" data-mode="month">Theo tháng</button></div>
+    <div class="h-quick" id="expQuick"><button type="button" data-q="today">Hôm nay</button><button type="button" data-q="yest">Hôm qua</button><button type="button" data-q="d7">7 ngày</button><button type="button" data-q="month">Tháng này</button><button type="button" data-q="prev">Tháng trước</button></div>
+    <div class="h-row"><label>Từ<input type="date" id="expFromIn"></label><label>Đến<input type="date" id="expToIn"></label></div>
+    <div class="h-sum"><span id="expInfo"></span><b id="expTotalAll"></b></div>
+    <div id="expCatStats" style="margin-bottom:10px"></div>
+    <div id="expList"></div>
   </div>
 </div>
 
@@ -2950,6 +2994,7 @@ var qrcode = function() {
   // ---------- Menu management (edit mode) ----------
   function persistMenu(){
     try{ localStorage.setItem("bongtea-menu", JSON.stringify(MENU)); }catch(e){ showToast("Không lưu được thực đơn"); }
+    cloudPushMenuIfReady();
     if(!dbApi || !menuDocRef) return;
     menuDocRef.set({ categories: MENU, updatedAt: new Date().toISOString() })['catch'](function(){
       showToast("Không lưu được lên máy chủ, thay đổi chỉ có trên máy này");
@@ -3160,8 +3205,46 @@ var qrcode = function() {
 
     document.getElementById("overlay").classList.add("show");
   }
+  var VIEW_MODE = false;
+  function exitViewMode(){
+    VIEW_MODE = false;
+    document.querySelector(".cust-field").style.display = "";
+    $("payWays").style.display = "";
+    $("payBtn").style.display = "";
+    $("editBtn").style.display = "";
+  }
+  function openBillView(order){
+    VIEW_MODE = true;
+    var rows = (order.items||[]).map(function(i){
+      return '<div class="r-row"><span class="rn">' + esc(i.label) + '</span>' +
+        '<span class="rq">x' + i.qty + '</span>' +
+        '<span class="ra">' + fmt(i.unit * i.qty) + '</span></div>' + (i.note ? '<div class="r-note">↳ ' + esc(i.note) + '</div>' : '');
+    }).join("");
+    document.getElementById("rItems").innerHTML = rows || '<div class="r-row"><span class="rn">Không có món</span></div>';
+    document.getElementById("rTotal").textContent = fmt(order.total);
+    var d = new Date(order.time);
+    document.getElementById("rMeta").textContent = d.toLocaleDateString("vi-VN") + " " + d.toLocaleTimeString("vi-VN", {hour:"2-digit", minute:"2-digit"});
+    var rCust = $("rCust");
+    if(order.customer){ rCust.textContent = "Khách: " + order.customer; rCust.style.display = "block"; }
+    else { rCust.textContent = ""; rCust.style.display = "none"; }
+    billQR(order.total);
+    if(order.pay==="bank") $("qrNote").textContent = "Đã chuyển khoản " + fmt(order.total);
+    else if(order.pay==="cash") $("qrNote").textContent = "Đã thu tiền mặt " + fmt(order.total);
+
+    document.querySelector(".cust-field").style.display = "none";
+    $("payWays").style.display = "none";
+    $("payBtn").style.display = "none";
+    $("editBtn").style.display = "none";
+
+    var old = document.querySelector("#receiptWrap img.saved"); if(old) old.remove();
+    document.getElementById("receiptCard").style.display = "";
+    document.getElementById("saveHint").textContent = "";
+
+    document.getElementById("overlay").classList.add("show");
+  }
   function closeBill(){
     document.getElementById("overlay").classList.remove("show");
+    if(VIEW_MODE) exitViewMode();
   }
 
   function updateReceiptCustomer(){
@@ -3298,7 +3381,7 @@ var qrcode = function() {
 
   // ---------- Đồng bộ lịch sử đơn hàng qua nhiều máy (Firebase Firestore) ----------
   var CLOUD_SHOP_ID = "fac0ce958d6f308b237b37554100b218";
-  var cloudCol = null, cloudReady = false;
+  var cloudCol = null, cloudExpCol = null, cloudMenuRef = null, cloudCatRef = null, cloudReady = false;
   (function initCloudSync(){
     try{
       if(typeof firebase === "undefined") return;
@@ -3341,6 +3424,88 @@ var qrcode = function() {
           try{ renderHist(); }catch(e){}
         }
       }, function(){ /* offline hoặc chưa có quyền — app vẫn chạy bình thường với dữ liệu máy này */ });
+
+      cloudExpCol = cloudDb.collection("shops").doc(CLOUD_SHOP_ID).collection("expenses");
+
+      // Hoãn phần dưới tới sau khi toàn bộ script đã chạy xong (Promise.resolve().then chỉ chạy ở
+      // microtask kế tiếp), để chắc chắn các biến của mục Chi ra (EXPKEY/EXPCATS...) đã được khởi tạo
+      // giá trị thật — nếu gọi ngay trong hàm này (đồng bộ) thì các biến đó có thể vẫn còn là undefined
+      // vì phần khai báo của chúng nằm phía sau trong file.
+      Promise.resolve().then(function(){
+        try{
+          if(!localStorage.getItem("bongtea-cloud-exp-migrated")){
+            try{
+              var localExp = loadExp();
+              localExp.forEach(function(o){ cloudExpCol.doc(o.id).set(o, {merge:true})['catch'](function(){}); });
+            }catch(e){}
+            localStorage.setItem("bongtea-cloud-exp-migrated","1");
+          }
+          cloudExpCol.onSnapshot(function(snap){
+            try{
+              var all = loadExp(), byId = {};
+              all.forEach(function(o){ byId[o.id]=o; });
+              var changed = false;
+              snap.docChanges().forEach(function(ch){
+                var d = ch.doc.data();
+                if(ch.type === "removed"){
+                  if(byId[d.id]){ delete byId[d.id]; changed = true; }
+                } else {
+                  if(!byId[d.id] || JSON.stringify(byId[d.id]) !== JSON.stringify(d)){ byId[d.id] = d; changed = true; }
+                }
+              });
+              if(changed){
+                var merged = Object.keys(byId).map(function(k){ return byId[k]; });
+                merged.sort(function(x,y){ return x.time - y.time; });
+                saveExp(merged); renderExpList();
+              }
+            }catch(e){}
+          }, function(){});
+        }catch(e){}
+
+        try{
+          cloudMenuRef = cloudDb.collection("shops").doc(CLOUD_SHOP_ID).collection("meta").doc("menu");
+          cloudMenuRef.get().then(function(doc){
+            if(doc.exists && Array.isArray(doc.data().categories) && doc.data().categories.length){
+              MENU = doc.data().categories; localStorage.setItem("bongtea-menu", JSON.stringify(MENU));
+              rebuildMenu();
+            } else {
+              cloudMenuRef.set({ categories: MENU, updatedAt: Date.now() })['catch'](function(){});
+            }
+          })['catch'](function(){});
+          cloudMenuRef.onSnapshot(function(doc){
+            try{
+              if(!doc.exists) return;
+              var remote = doc.data().categories;
+              if(Array.isArray(remote) && JSON.stringify(remote) !== JSON.stringify(MENU)){
+                MENU = remote; localStorage.setItem("bongtea-menu", JSON.stringify(MENU));
+                rebuildMenu();
+              }
+            }catch(e){}
+          }, function(){});
+        }catch(e){}
+
+        try{
+          cloudCatRef = cloudDb.collection("shops").doc(CLOUD_SHOP_ID).collection("meta").doc("expenseCats");
+          cloudCatRef.get().then(function(doc){
+            if(doc.exists && Array.isArray(doc.data().list) && doc.data().list.length){
+              EXPCATS = doc.data().list; localStorage.setItem(EKEY, JSON.stringify(EXPCATS));
+              renderExpCatSelect(); if(EXPCAT_EDIT_MODE) renderExpCatEdit();
+            } else {
+              cloudCatRef.set({ list: EXPCATS, updatedAt: Date.now() })['catch'](function(){});
+            }
+          })['catch'](function(){});
+          cloudCatRef.onSnapshot(function(doc){
+            try{
+              if(!doc.exists) return;
+              var remote = doc.data().list;
+              if(Array.isArray(remote) && JSON.stringify(remote) !== JSON.stringify(EXPCATS)){
+                EXPCATS = remote; localStorage.setItem(EKEY, JSON.stringify(EXPCATS));
+                renderExpCatSelect(); if(EXPCAT_EDIT_MODE) renderExpCatEdit();
+              }
+            }catch(e){}
+          }, function(){});
+        }catch(e){}
+      });
     }catch(e){ cloudReady = false; }
   })();
   function cloudPushOrder(order){
@@ -3351,6 +3516,167 @@ var qrcode = function() {
     if(!cloudReady) return;
     try{ cloudCol.doc(id).delete()['catch'](function(){}); }catch(e){}
   }
+  function cloudPushExpense(entry){ try{ if(cloudReady && cloudExpCol) cloudExpCol.doc(entry.id).set(entry, {merge:true})['catch'](function(){}); }catch(e){} }
+  function cloudDeleteExpense(id){ try{ if(cloudReady && cloudExpCol) cloudExpCol.doc(id).delete()['catch'](function(){}); }catch(e){} }
+  function cloudPushExpCatsIfReady(){ try{ if(cloudReady && cloudCatRef) cloudCatRef.set({ list: EXPCATS, updatedAt: Date.now() })['catch'](function(){}); }catch(e){} }
+  function cloudPushMenuIfReady(){ try{ if(cloudReady && cloudMenuRef) cloudMenuRef.set({ categories: MENU, updatedAt: Date.now() })['catch'](function(){}); }catch(e){} }
+
+  // ---------- Chi ra: danh mục (tùy biến) ----------
+  var EKEY = "bongtea-expense-cats";
+  var DEFAULT_EXP_CATS = [
+    { id:"nguyenlieu", name:"Nguyên liệu pha chế" },
+    { id:"baobi", name:"Ly, ống hút, bao bì" },
+    { id:"dien", name:"Điện" },
+    { id:"nuoc", name:"Nước" },
+    { id:"nhanvien", name:"Trả nhân viên" },
+    { id:"khac", name:"Khoản khác" }
+  ];
+  var EXPCATS;
+  try{
+    EXPCATS = JSON.parse(localStorage.getItem(EKEY) || "null");
+    if(!Array.isArray(EXPCATS) || !EXPCATS.length) throw 0;
+  }catch(e){ EXPCATS = JSON.parse(JSON.stringify(DEFAULT_EXP_CATS)); }
+  function persistExpCats(){ localStorage.setItem(EKEY, JSON.stringify(EXPCATS)); cloudPushExpCatsIfReady(); }
+  function findExpCat(id){ for(var i=0;i<EXPCATS.length;i++) if(EXPCATS[i].id===id) return EXPCATS[i]; return null; }
+
+  function renderExpCatSelect(){
+    var sel = $("expCatSelect");
+    var prev = sel.value;
+    sel.innerHTML = EXPCATS.map(function(c){
+      return '<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>';
+    }).join("");
+    if(findExpCat(prev)) sel.value = prev;
+  }
+  function renderExpCatEdit(){
+    $("expCatEditList").innerHTML = EXPCATS.map(function(c){
+      return '<div class="cat-edit-row" data-id="'+esc(c.id)+'">'+
+        '<input type="text" class="cat-name" value="'+esc(c.name)+'">'+
+        '<button type="button" class="mini-del" data-id="'+esc(c.id)+'">🗑</button>'+
+      '</div>';
+    }).join("");
+  }
+  $("expCatEditList").addEventListener("change", function(e){
+    var row = e.target.closest(".cat-edit-row"); if(!row) return;
+    var c = findExpCat(row.dataset.id); if(!c) return;
+    if(e.target.classList.contains("cat-name")){ c.name = e.target.value.trim() || c.name; }
+    persistExpCats(); renderExpCatSelect(); renderExpCatEdit(); renderExpList();
+    showToast("Đã lưu thay đổi");
+  });
+  $("expCatEditList").addEventListener("click", function(e){
+    var btn = e.target.closest(".mini-del"); if(!btn) return;
+    if(btn.dataset.ok !== "1"){ btn.dataset.ok = "1"; btn.textContent = "Xác nhận?"; btn.classList.add("confirming"); return; }
+    EXPCATS = EXPCATS.filter(function(c){ return c.id !== btn.dataset.id; });
+    persistExpCats(); renderExpCatSelect(); renderExpCatEdit(); renderExpList();
+    showToast("Đã xóa danh mục");
+  });
+  $("addExpCatBtn").addEventListener("click", function(){
+    var name = $("newExpCatName").value.trim();
+    if(!name){ showToast("Nhập tên danh mục"); return; }
+    EXPCATS.push({ id: genId("ec"), name: name });
+    persistExpCats(); renderExpCatSelect(); renderExpCatEdit();
+    $("newExpCatName").value = "";
+    showToast("Đã thêm danh mục");
+  });
+  var EXPCAT_EDIT_MODE = false;
+  $("expCatToggleBtn").addEventListener("click", function(){
+    EXPCAT_EDIT_MODE = !EXPCAT_EDIT_MODE;
+    $("expCatToggleBtn").classList.toggle("active", EXPCAT_EDIT_MODE);
+    $("expCatToggleBtn").textContent = EXPCAT_EDIT_MODE ? "✓ Xong" : "✎ Sửa danh mục";
+    $("expCatEditCard").style.display = EXPCAT_EDIT_MODE ? "block" : "none";
+    if(EXPCAT_EDIT_MODE) renderExpCatEdit();
+  });
+
+  // ---------- Chi ra: các khoản đã ghi ----------
+  var EXPKEY = "bongtea-expenses";
+  function loadExp(){ var a=JSON.parse(localStorage.getItem(EXPKEY)||"[]"); if(!Array.isArray(a)) throw new Error("bad"); return a; }
+  function saveExp(a){ localStorage.setItem(EXPKEY, JSON.stringify(a)); }
+  function todayStr(){ var d=new Date(); return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2); }
+
+  $("addExpBtn").addEventListener("click", function(){
+    var c = findExpCat($("expCatSelect").value);
+    var amount = parseFloat($("expAmountInput").value);
+    if(!c){ showToast("Chưa chọn danh mục"); return; }
+    if(!isFinite(amount) || amount <= 0){ showToast("Nhập số tiền hợp lệ"); return; }
+    var note = $("expNoteInput").value.trim();
+    var dateVal = $("expDateInput").value || todayStr();
+    var p = dateVal.split("-");
+    var baseDate = new Date(+p[0], +p[1]-1, +p[2]);
+    var now = new Date();
+    baseDate.setHours(now.getHours(), now.getMinutes(), now.getSeconds(), now.getMilliseconds());
+    var entry = { id: genId("ex"), time: baseDate.getTime(), catId: c.id, catName: c.name, amount: amount, note: note };
+    try{ var a = loadExp(); a.push(entry); saveExp(a); }
+    catch(e){ showToast("Không lưu được khoản chi"); return; }
+    cloudPushExpense(entry);
+    $("expAmountInput").value = ""; $("expNoteInput").value = "";
+    renderExpList();
+    showToast("Đã thêm khoản chi " + fmt(entry.amount));
+  });
+
+  var EMODE = "date";
+  function einRange(k){ var a=$("expFromIn").value, z=$("expToIn").value; if(a>z){ var t=a; a=z; z=t; } var v=EMODE==="month"?k.slice(0,7):k; return v>=a && v<=z; }
+  function erangeText(){ var a=$("expFromIn").value, z=$("expToIn").value; if(a>z){ var t=a; a=z; z=t; } var w=EMODE==="month"?"Tháng ":"Ngày "; return a===z?w+vn(a):w+vn(a)+" đến "+vn(z); }
+  function expSelected(){ return loadExp().filter(function(x){ return einRange(dayKey(x.time)); }); }
+  function expSum(a){ return a.reduce(function(s,x){ return s+x.amount; },0); }
+
+  function renderExpCatStats(list){
+    var totals = {}, order = [];
+    EXPCATS.forEach(function(c){ totals[c.id]=0; order.push(c.id); });
+    list.forEach(function(x){
+      if(totals[x.catId]===undefined){ totals[x.catId]=0; order.push(x.catId); }
+      totals[x.catId]+=x.amount;
+    });
+    $("expCatStats").innerHTML = order.map(function(id){
+      var c = findExpCat(id);
+      var hit = !c && list.filter(function(x){ return x.catId===id; })[0];
+      var name = c ? c.name : (hit ? hit.catName : "Khác");
+      return '<div class="h-line"><span>'+esc(name)+'</span><b>'+fmt(totals[id])+'</b></div>';
+    }).join("");
+  }
+
+  function renderExpList(){
+    var list; try{ list = expSelected(); }catch(e){ $("expList").textContent = "Không đọc được dữ liệu chi ra."; return; }
+    $("expInfo").textContent = erangeText() + " · " + list.length + " khoản chi";
+    $("expTotalAll").textContent = fmt(expSum(list));
+    renderExpCatStats(list);
+    var shown = list.slice().reverse().slice(0,200);
+    $("expList").innerHTML = shown.map(function(x){
+      return '<div class="h-bill"><div class="h-line"><span>'+esc(x.catName)+' · '+stamp(x.time)+'</span><span>'+fmt(x.amount)+'</span></div>'+
+        (x.note?'<div class="note-line">↳ '+esc(x.note)+'</div>':'')+
+        '<button type="button" class="h-del" data-expid="'+esc(x.id)+'">Xóa khoản chi này</button></div>';
+    }).join("") + (list.length>200?'<div class="hint">Hiện 200 khoản gần nhất.</div>':"") || '<div class="hint">Chưa có khoản chi nào trong khoảng này.</div>';
+  }
+  $("expList").addEventListener("click", function(e){
+    var btn = e.target.closest("button[data-expid]"); if(!btn) return;
+    if(btn.dataset.ok !== "1"){ btn.dataset.ok = "1"; btn.textContent = "Bấm lần nữa để xóa"; return; }
+    try{ saveExp(loadExp().filter(function(x){ return x.id !== btn.dataset.expid; })); renderExpList(); cloudDeleteExpense(btn.dataset.expid); }
+    catch(err){ showToast("Không xóa được"); }
+  });
+
+  function setEMode(m){
+    EMODE=m; $("expFromIn").type=$("expToIn").type=m;
+    $("expModeRow").querySelectorAll("button").forEach(function(b){ b.classList.toggle("on", b.dataset.mode===m); });
+  }
+  function setERange(m,a,z){ setEMode(m); $("expFromIn").value=a; $("expToIn").value=z; renderExpList(); }
+  function equick(q){
+    var n=new Date(), k=dayKey(n), mk=k.slice(0,7), d=new Date(n.getFullYear(),n.getMonth(),n.getDate()-(q==="yest"?1:6));
+    if(q==="today") setERange("date",k,k);
+    else if(q==="yest") setERange("date",dayKey(d),dayKey(d));
+    else if(q==="d7") setERange("date",dayKey(d),k);
+    else if(q==="month") setERange("month",mk,mk);
+    else if(q==="prev"){ var p=dayKey(new Date(n.getFullYear(),n.getMonth()-1,1)).slice(0,7); setERange("month",p,p); }
+    else setERange("month",k.slice(0,4)+"-01",mk);
+  }
+  $("expModeRow").addEventListener("click", function(e){ var b=e.target.closest("button"); if(b) equick(b.dataset.mode==="month"?"month":"today"); });
+  $("expQuick").addEventListener("click", function(e){ var b=e.target.closest("button[data-q]"); if(b) equick(b.dataset.q); });
+  $("expFromIn").addEventListener("change", function(){ if(!this.value) return equick("today"); $("expToIn").value=this.value; renderExpList(); });
+  $("expToIn").addEventListener("change", function(){ if(!this.value) this.value=$("expFromIn").value; renderExpList(); });
+  $("expBtn").addEventListener("click", function(){
+    $("expDateInput").value = todayStr();
+    renderExpCatSelect();
+    equick("today");
+    $("expOverlay").classList.add("show");
+  });
+  $("expClose").addEventListener("click", function(){ $("expOverlay").classList.remove("show"); });
 
   function payBill(){
     var items = Object.keys(CART).map(function(k){
@@ -3388,6 +3714,7 @@ var qrcode = function() {
       return '<details class="h-bill"><summary><span>'+stamp(b.time)+(b.customer?" · "+esc(b.customer):"")+'</span><span>'+(b.pay==="bank"?"🏦 ":b.pay==="cash"?"💵 ":"")+fmt(b.total)+'</span></summary>'+
         b.items.map(function(i){ return '<div class="h-line"><span>'+esc(i.label)+' x'+Number(i.qty)+'</span><span>'+fmt(i.unit*i.qty)+'</span></div>'+(i.note?'<div class="note-line">↳ '+esc(i.note)+'</div>':''); }).join("")+
         '<div class="h-row h-pays" style="margin:8px 0 0">'+[["cash","💵 Tiền mặt"],["bank","🏦 Chuyển khoản"]].map(function(p){ return '<button type="button" data-id="'+esc(b.id)+'" data-setpay="'+p[0]+'"'+(b.pay===p[0]?' class="on"':'')+'>'+p[1]+'</button>'; }).join("")+'</div>'+
+        '<button type="button" class="h-view" data-viewbill="'+esc(b.id)+'">👁️ Xem / In lại hóa đơn</button>'+
         '<button type="button" class="h-del" data-bill="'+esc(b.id)+'">Xóa đơn này</button></details>';
     }).join("")+(list.length>200?'<div class="hint">Hiện 200 đơn mới nhất. PDF có đủ.</div>':'') || '<div class="hint">Chưa có đơn nào trong khoảng này.</div>';
   }
@@ -3536,12 +3863,13 @@ var qrcode = function() {
   function cartTotal(){ return Object.keys(CART).reduce(function(s,k){ return INFO[k]?s+INFO[k].unitPrice*CART[k].qty:s; },0); }
   function crc16(s){ var c=0xFFFF; for(var i=0;i<s.length;i++){ c^=s.charCodeAt(i)<<8; for(var j=0;j<8;j++) c=(c&0x8000)?((c<<1)^0x1021)&0xFFFF:(c<<1)&0xFFFF; } return ("000"+c.toString(16).toUpperCase()).slice(-4); }
   // Mã VietQR kèm đúng số tiền của hóa đơn (tạo ngay trên máy, không cần mạng)
-  function billQR(){
-    var amount=String(Math.round(cartTotal()*1000));
+  function billQR(amountOverrideK){
+    var totalK = (typeof amountOverrideK === "number") ? amountOverrideK : cartTotal();
+    var amount=String(Math.round(totalK*1000));
     var s=QRSRC.slice(0,-8).replace("010211","010212").replace("5802VN","54"+("0"+amount.length).slice(-2)+amount+"5802VN")+"6304";
     var q=qrcode(0,"M"); q.addData(s+crc16(s)); q.make();
     $("qrImg").src=q.createDataURL(6,24);
-    $("qrNote").textContent="Quét mã để chuyển khoản "+fmt(cartTotal());
+    $("qrNote").textContent="Quét mã để chuyển khoản "+fmt(totalK);
   }
   function setPay(p){
     PAY=p;
@@ -3561,6 +3889,14 @@ var qrcode = function() {
   $("histBtn").addEventListener("click", function(){ quick("today"); $("histOverlay").classList.add("show"); });
   $("histClose").addEventListener("click", function(){ $("histOverlay").classList.remove("show"); });
   $("dayBills").addEventListener("click", function(e){
+    var viewBtn=e.target.closest("button[data-viewbill]");
+    if(viewBtn){
+      try{
+        var ord=loadHist().filter(function(b){ return b.id===viewBtn.dataset.viewbill; })[0];
+        if(ord) openBillView(ord); else showToast("Không tìm thấy đơn này");
+      }catch(err){ showToast("Không mở được hóa đơn"); }
+      return;
+    }
     var btn=e.target.closest("button[data-bill]"); if(!btn) return;
     if(btn.dataset.ok!=="1"){ btn.dataset.ok="1"; btn.textContent="Bấm lần nữa để xóa"; return; }
     try{ saveHist(loadHist().filter(function(b){ return b.id!==btn.dataset.bill; })); renderHist(); cloudDeleteOrder(btn.dataset.bill); }
@@ -3568,7 +3904,7 @@ var qrcode = function() {
   });
   $("backupBtn").addEventListener("click", function(){
     var file;
-    try{ file=new File([JSON.stringify({ history:loadHist(), menu:localStorage.getItem(MKEY) })], "bongtea-doanhthu-"+dayKey(Date.now())+".json", {type:"application/json"}); }
+    try{ file=new File([JSON.stringify({ history:loadHist(), menu:localStorage.getItem(MKEY), expenses:loadExp(), expenseCats:localStorage.getItem(EKEY) })], "bongtea-doanhthu-"+dayKey(Date.now())+".json", {type:"application/json"}); }
     catch(e){ showToast("Không sao lưu được"); return; }
     function download(){ var a=document.createElement("a"); a.href=URL.createObjectURL(file); a.download=file.name; a.click(); }
     if(navigator.canShare && navigator.canShare({files:[file]})) navigator.share({files:[file]})["catch"](function(e){ if(e.name!=="AbortError") download(); });
@@ -3586,7 +3922,21 @@ var qrcode = function() {
           if(b && b.id && !ids[b.id] && isFinite(b.time) && isFinite(b.total) && Array.isArray(b.items)){ a.push(b); ids[b.id]=1; n++; }
         });
         a.sort(function(x,y){ return x.time-y.time; }); saveHist(a); renderHist(); showToast("Đã khôi phục "+n+" đơn");
+
+        if(Array.isArray(data.expenses)){
+          try{
+            var aExp=loadExp(), idsExp={}, nExp=0;
+            aExp.forEach(function(x){ idsExp[x.id]=1; });
+            data.expenses.forEach(function(x){
+              if(x && x.id && !idsExp[x.id] && isFinite(x.time) && isFinite(x.amount) && x.catId){ aExp.push(x); idsExp[x.id]=1; nExp++; }
+            });
+            aExp.sort(function(a,b){ return a.time-b.time; }); saveExp(aExp);
+            if(nExp) showToast("Đã khôi phục "+nExp+" khoản chi");
+          }catch(e2){}
+        }
+
         if(data.menu && Array.isArray(JSON.parse(data.menu)) && confirm("Khôi phục cả thực đơn trong file? Thực đơn hiện tại sẽ bị thay.")){ localStorage.setItem(MKEY,data.menu); location.reload(); }
+        if(data.expenseCats && Array.isArray(JSON.parse(data.expenseCats)) && confirm("Khôi phục cả danh mục chi ra trong file? Danh mục hiện tại sẽ bị thay.")){ localStorage.setItem(EKEY,data.expenseCats); location.reload(); }
       }catch(e){ showToast("File sao lưu không hợp lệ"); }
       input.value="";
     };
@@ -3596,6 +3946,7 @@ var qrcode = function() {
 
   // ---------- wire up static controls ----------
   document.getElementById("makeBillBtn").addEventListener("click", function(){
+    if(VIEW_MODE) exitViewMode();
     var old = document.querySelector("#receiptWrap img.saved"); if(old) old.remove();
     document.getElementById("receiptCard").style.display = "";
     document.getElementById("saveHint").textContent = "";
