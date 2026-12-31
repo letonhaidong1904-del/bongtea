@@ -252,6 +252,8 @@ header.top{flex-wrap:wrap}
 #overlay{z-index:51}
 </style>
 <style>#payWays button.on{background:var(--accent);color:var(--accent-contrast);border-color:var(--accent)}</style>
+<style>#statusWays button.on{background:var(--accent);color:var(--accent-contrast);border-color:var(--accent)}
+#statusWays button[data-status="debt"].on,.h-status-row button[data-setstatus="debt"].on{background:#c0392b;border-color:#c0392b;color:#fff}</style>
 <style>.h-pays button.on,#modeRow button.on{background:var(--accent);color:var(--accent-contrast)}
 .h-quick{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.h-quick button{padding:8px 11px;border-radius:999px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);font-size:.8rem}
 .h-row label{font-size:.75rem;text-align:left;padding:6px 10px}.h-row label input{display:block;width:100%;min-width:0;border:0;background:transparent;color:var(--text);font-size:1rem}
@@ -318,6 +320,7 @@ header.top{flex-wrap:wrap}
         <div class="r-foot">Cảm ơn bạn đã ủng hộ Bông Tea!<br>ĐT: 0973 773 787 · FB: Bông Tea</div>
       </div>
     </div>
+    <div class="h-row" id="statusWays"><button type="button" data-status="paid">✅ Đã thanh toán</button><button type="button" data-status="debt">📝 Nợ (chưa thu)</button></div>
     <div class="h-row" id="payWays"><button type="button" data-pay="cash">💵 Tiền mặt</button><button type="button" data-pay="bank">🏦 Chuyển khoản</button></div>
     <button type="button" id="payBtn" class="h-pay">✓ Đã thu tiền – Lưu đơn</button>
     <div class="sheet-actions">
@@ -3209,6 +3212,7 @@ var qrcode = function() {
   function exitViewMode(){
     VIEW_MODE = false;
     document.querySelector(".cust-field").style.display = "";
+    $("statusWays").style.display = "";
     $("payWays").style.display = "";
     $("payBtn").style.display = "";
     $("editBtn").style.display = "";
@@ -3228,10 +3232,12 @@ var qrcode = function() {
     if(order.customer){ rCust.textContent = "Khách: " + order.customer; rCust.style.display = "block"; }
     else { rCust.textContent = ""; rCust.style.display = "none"; }
     billQR(order.total);
-    if(order.pay==="bank") $("qrNote").textContent = "Đã chuyển khoản " + fmt(order.total);
+    if(order.status==="debt") $("qrNote").textContent = "📝 Khách còn NỢ " + fmt(order.total);
+    else if(order.pay==="bank") $("qrNote").textContent = "Đã chuyển khoản " + fmt(order.total);
     else if(order.pay==="cash") $("qrNote").textContent = "Đã thu tiền mặt " + fmt(order.total);
 
     document.querySelector(".cust-field").style.display = "none";
+    $("statusWays").style.display = "none";
     $("payWays").style.display = "none";
     $("payBtn").style.display = "none";
     $("editBtn").style.display = "none";
@@ -3684,7 +3690,7 @@ var qrcode = function() {
     });
     if(!items.length) return;
     var total = items.reduce(function(s,i){ return s+i.unit*i.qty; },0);
-    var order = { id:genId("b"), time:Date.now(), customer:$("custNameInput").value.trim(), items:items, total:total, pay:PAY };
+    var order = { id:genId("b"), time:Date.now(), customer:$("custNameInput").value.trim(), items:items, total:total, pay:PAY, status:STATUS };
     try{
       var a=loadHist();
       a.push(order);
@@ -3711,8 +3717,9 @@ var qrcode = function() {
     renderStats(list);
     var shown=list.slice().reverse().slice(0,200);
     $("dayBills").innerHTML=shown.map(function(b){
-      return '<details class="h-bill"><summary><span>'+stamp(b.time)+(b.customer?" · "+esc(b.customer):"")+'</span><span>'+(b.pay==="bank"?"🏦 ":b.pay==="cash"?"💵 ":"")+fmt(b.total)+'</span></summary>'+
+      return '<details class="h-bill"><summary><span>'+stamp(b.time)+(b.customer?" · "+esc(b.customer):"")+'</span><span>'+((b.status||"paid")==="debt"?"📝 Nợ ":"")+(b.pay==="bank"?"🏦 ":b.pay==="cash"?"💵 ":"")+fmt(b.total)+'</span></summary>'+
         b.items.map(function(i){ return '<div class="h-line"><span>'+esc(i.label)+' x'+Number(i.qty)+'</span><span>'+fmt(i.unit*i.qty)+'</span></div>'+(i.note?'<div class="note-line">↳ '+esc(i.note)+'</div>':''); }).join("")+
+        '<div class="h-row h-pays h-status-row" style="margin:8px 0 0">'+[["paid","✅ Đã thanh toán"],["debt","📝 Nợ"]].map(function(p){ return '<button type="button" data-id="'+esc(b.id)+'" data-setstatus="'+p[0]+'"'+((b.status||"paid")===p[0]?' class="on"':'')+'>'+p[1]+'</button>'; }).join("")+'</div>'+
         '<div class="h-row h-pays" style="margin:8px 0 0">'+[["cash","💵 Tiền mặt"],["bank","🏦 Chuyển khoản"]].map(function(p){ return '<button type="button" data-id="'+esc(b.id)+'" data-setpay="'+p[0]+'"'+(b.pay===p[0]?' class="on"':'')+'>'+p[1]+'</button>'; }).join("")+'</div>'+
         '<button type="button" class="h-view" data-viewbill="'+esc(b.id)+'">👁️ Xem / In lại hóa đơn</button>'+
         '<button type="button" class="h-del" data-bill="'+esc(b.id)+'">Xóa đơn này</button></details>';
@@ -3721,6 +3728,18 @@ var qrcode = function() {
   var MODE="date";
   // Sửa hình thức thanh toán của đơn đã lưu
   $("dayBills").addEventListener("click",function(e){
+    var sbtn=e.target.closest("button[data-setstatus]");
+    if(sbtn){
+      try{
+        var allS=loadHist(), changedS=null;
+        allS.forEach(function(x){ if(x.id===sbtn.dataset.id){ x.status=sbtn.dataset.setstatus; changedS=x; } });
+        saveHist(allS); renderHist();
+        if(changedS) cloudPushOrder(changedS);
+        var againS=$("dayBills").querySelector('button[data-id="'+sbtn.dataset.id+'"]'); if(againS) againS.closest("details").open=true;
+        showToast(sbtn.dataset.setstatus==="debt" ? "Đã đánh dấu Nợ" : "Đã đánh dấu Đã thanh toán");
+      }catch(err){ showToast("Không sửa được"); }
+      return;
+    }
     var btn=e.target.closest("button[data-setpay]"); if(!btn) return;
     try{
       var all=loadHist(), changedOrder=null;
@@ -3766,17 +3785,19 @@ var qrcode = function() {
       });
     }
     function gap(){ y+=26; }
-    var cash=0,bank=0,items={};
+    var cash=0,bank=0,items={},debt=0,collected=0;
     list.forEach(function(b){ if(b.pay==="bank") bank+=b.total; else if(b.pay==="cash") cash+=b.total;
+      if(b.status==="debt") debt+=b.total; else collected+=b.total;
       b.items.forEach(function(i){ var o=items[i.label]||(items[i.label]={q:0,t:0}); o.q+=Number(i.qty); o.t+=i.unit*i.qty; }); });
     page();
     line("BÁO CÁO DOANH THU – TRÀ SỮA BÔNG","",40,true); line(rangeText(),"",30); line("Xuất lúc "+stamp(Date.now()),"",22); gap();
     line("TỔNG DOANH THU",fmt(sum(list)),36,true); line("Số đơn",String(list.length)); line("Số món",String(cupsOf(list)));
-    line("Tiền mặt",fmt(cash)); line("Chuyển khoản",fmt(bank)); if(sum(list)-cash-bank>0.001) line("Chưa ghi hình thức",fmt(sum(list)-cash-bank)); gap();
+    line("Tiền mặt",fmt(cash)); line("Chuyển khoản",fmt(bank)); if(sum(list)-cash-bank>0.001) line("Chưa ghi hình thức",fmt(sum(list)-cash-bank));
+    line("Đã thu",fmt(collected)); line("Nợ",fmt(debt)); gap();
     line(MODE==="month"?"THEO THÁNG":"THEO NGÀY","",30,true); groups(list).forEach(function(g){ line(g.name+" ("+g.n+" đơn)",fmt(g.total)); }); gap();
     line("THEO MÓN","",30,true); Object.keys(items).sort().forEach(function(k){ line(k+"  x"+items[k].q,fmt(items[k].t)); });
     if(detail){ gap(); line("CHI TIẾT HÓA ĐƠN","",30,true);
-      list.forEach(function(b){ y+=10; line(stamp(b.time)+(b.customer?" · "+b.customer:"")+(b.pay==="bank"?" · CK":b.pay==="cash"?" · TM":""),fmt(b.total),26,true);
+      list.forEach(function(b){ y+=10; line(stamp(b.time)+(b.customer?" · "+b.customer:"")+(b.pay==="bank"?" · CK":b.pay==="cash"?" · TM":"")+(b.status==="debt"?" · NỢ":""),fmt(b.total),26,true);
         b.items.forEach(function(i){ line(i.label+"  x"+i.qty,fmt(i.unit*i.qty),24,false,30); if(i.note) line("↳ "+i.note,"",22,false,60); }); });
     }
     return pages;
@@ -3876,14 +3897,24 @@ var qrcode = function() {
     $("payWays").querySelectorAll("button").forEach(function(b){ b.classList.toggle("on",b.dataset.pay===p); });
   }
   $("payWays").addEventListener("click",function(e){ var b=e.target.closest("button[data-pay]"); if(b) setPay(b.dataset.pay); });
-  $("makeBillBtn").addEventListener("click",function(){ billQR(); setPay("cash"); });
+  var STATUS = "paid";
+  function setStatus(s){
+    STATUS = s;
+    $("statusWays").querySelectorAll("button").forEach(function(b){ b.classList.toggle("on",b.dataset.status===s); });
+    $("payBtn").textContent = s==="debt" ? "📝 Lưu đơn – Khách còn Nợ" : "✓ Đã thu tiền – Lưu đơn";
+  }
+  $("statusWays").addEventListener("click",function(e){ var b=e.target.closest("button[data-status]"); if(b) setStatus(b.dataset.status); });
+  $("makeBillBtn").addEventListener("click",function(){ billQR(); setPay("cash"); setStatus("paid"); });
   function renderStats(list){
-    var cash=0,bank=0,other=0;
+    var cash=0,bank=0,other=0,debt=0,collected=0;
     list.forEach(function(b){
       if(b.pay==="cash") cash+=b.total; else if(b.pay==="bank") bank+=b.total; else other+=b.total;
+      if(b.status==="debt") debt+=b.total; else collected+=b.total;
     });
     $("dayStats").innerHTML='<div class="h-line"><span>💵 Tiền mặt</span><b>'+fmt(cash)+'</b></div><div class="h-line"><span>🏦 Chuyển khoản</span><b>'+fmt(bank)+'</b></div>'+
-      (other?'<div class="h-line"><span>Chưa ghi hình thức</span><b>'+fmt(other)+'</b></div>':'');
+      (other?'<div class="h-line"><span>Chưa ghi hình thức</span><b>'+fmt(other)+'</b></div>':'')+
+      '<div class="h-line"><span>✅ Đã thu</span><b>'+fmt(collected)+'</b></div>'+
+      '<div class="h-line"><span>📝 Nợ</span><b>'+fmt(debt)+'</b></div>';
   }
   $("payBtn").addEventListener("click", payBill);
   $("histBtn").addEventListener("click", function(){ quick("today"); $("histOverlay").classList.add("show"); });
